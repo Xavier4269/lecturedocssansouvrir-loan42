@@ -5,6 +5,7 @@ import { run, scalar, withContext } from './db/index.ts';
 import { csrfMiddleware, requireUser, sessionMiddleware, wantsJson } from './lib/auth.ts';
 import { sqlNow } from './lib/format.ts';
 import { html } from './lib/html.ts';
+import { portalDeletionSignal, syncPortalDeletions } from './lib/portal-deletions.ts';
 import { safeEqual } from './lib/security.ts';
 import { processStaleUploads, reanalyzeOutdated } from './services/documents.ts';
 import { appPage, authPage } from './views/layout.ts';
@@ -86,8 +87,13 @@ export async function housekeeping(): Promise<{ reanalyzed: number; upgraded: nu
 app.get('/taches/quotidiennes', async (req, res) => {
   const auth = String(req.headers.authorization || '');
   if (!config.cronSecret || !safeEqual(auth, `Bearer ${config.cronSecret}`)) return void res.status(401).json({ error: 'non autorisé' });
-  res.json({ ok: true, ...(await housekeeping()) });
+  // Comptes supprimés sur le portail : copie locale effacée (rattrapage quotidien)
+  const portail = await syncPortalDeletions().catch((e: Error) => ({ error: e.message }));
+  res.json({ ok: true, ...(await housekeeping()), portail });
 });
+
+// Le portail signale la suppression d'un compte : effacement immédiat (sans session ni jeton CSRF)
+app.post('/sso/suppression-portail', portalDeletionSignal);
 
 app.use(express.urlencoded({ extended: false, limit: '64kb', parameterLimit: 200 }));
 app.use(express.json({ limit: '16kb' }));
