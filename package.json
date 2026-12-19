@@ -17,9 +17,11 @@
     "vercel-build": "npm run migrate && npm run build",
     "db:local": "node scripts/local-db.ts",
     "typecheck": "tsc --noEmit",
-    "test": "node --test test/"
+    "test": "node --test test/",
+    "postinstall": "node scripts/botid-client.ts"
   },
   "dependencies": {
+    "botid": "^1.5.16",
     "express": "^5.3.0",
     "nodemailer": "^7.0.13",
     "postgres": "^3.4.9",
