@@ -5,3 +5,5 @@ data/
 data-test-*/
 dist/
 .vercel/
+# Copié depuis node_modules/botid à l'installation (scripts/botid-client.ts)
+public/botid-client.mjs
