@@ -43,8 +43,8 @@ r.get('/sso', (req, res) => {
   // Page vide : aucune fenêtre ne s'affiche, le formulaire est envoyé aussitôt par /static/app.js
   res.send(String(html`<!doctype html>
 <html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>…</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/static/app.css?v=3">
-<script src="/static/app.js?v=6" defer></script></head>
+<title>…</title><meta name="robots" content="noindex"><link rel="stylesheet" href="/static/app.css?v=4">
+<script src="/static/app.js?v=7" defer></script></head>
 <body><form method="post" action="/sso" data-sso hidden>${csrf(req)}<input type="hidden" name="access_token" value=""></form>
 <noscript><p style="padding:24px">Activez JavaScript pour vous connecter via le portail.</p></noscript></body></html>`));
 });
