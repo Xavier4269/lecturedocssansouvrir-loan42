@@ -545,3 +545,6 @@ details.space-menu[open] > summary.me { background: #f0f2f5; }
 body.app.embed:not(.viewer) { display: block; }
 body.app.embed:not(.viewer) > .sidebar, body.embed [data-toggle-sidebar],
 body.embed .mini-nav, body.embed .sidebar-foot, body.embed #pv-portal { display: none; }
+
+/* Le mot « UN », toujours en gras (voir app.js) */
+b.un.un.un { display: inline; margin: 0; font: inherit; font-weight: 800; letter-spacing: inherit; color: inherit; }

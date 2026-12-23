@@ -54,9 +54,9 @@ function head(req: Request, title: string, org: Record<string, string>, scripts:
   <meta name="theme-color" content="#f6f7f9">
   <meta name="robots" content="noindex, nofollow">
   <title>${title} · ${org.org_name}</title>
-  <link rel="stylesheet" href="/static/app.css?v=3">
+  <link rel="stylesheet" href="/static/app.css?v=4">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <script src="/static/app.js?v=6" defer></script>
+  <script src="/static/app.js?v=7" defer></script>
   ${portalMeta(req)}
   ${raw(botidScriptTag())}
   ${scripts.map((s) => html`<script src="/static/${s}" defer></script>`)}

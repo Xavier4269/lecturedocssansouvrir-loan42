@@ -101,3 +101,32 @@
   var page = JSON.parse(meta.content);
   window.parent.postMessage({ type: 'portail:menu', menu: page.menu, login: page.login }, meta.getAttribute('data-origine'));
 })();
+
+// Le mot « UN » est toujours en gras, y compris dans les textes ajoutés après le chargement
+// (sauf dans l'aperçu des documents, affichés tels quels).
+(function () {
+  'use strict';
+  var UN = /(?<![\p{L}\p{N}_])UN(?![\p{L}\p{N}_])/u;
+  var EXCLUS = 'b.un, script, style, option, textarea, code, pre, [contenteditable], #pv-sheet';
+  function gras(root) {
+    if (root.nodeType === 1 ? root.closest(EXCLUS) : !root.parentElement) return;
+    var textes = root.nodeType === 3 ? [root] : [];
+    var parcours = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (parcours.nextNode()) if (UN.test(parcours.currentNode.data)) textes.push(parcours.currentNode);
+    textes.forEach(function (n) {
+      if (!UN.test(n.data) || n.parentElement.closest(EXCLUS)) return;
+      var bloc = document.createElement('un-mot'); // un seul bloc : la mise en page du parent ne change pas
+      n.data.split(new RegExp(UN.source, 'gu')).forEach(function (part, i) {
+        if (i) { var b = document.createElement('b'); b.className = 'un'; b.textContent = 'UN'; bloc.append(b); }
+        bloc.append(part);
+      });
+      n.replaceWith(bloc);
+    });
+  }
+  gras(document.body);
+  new MutationObserver(function (liste) {
+    liste.forEach(function (m) {
+      (m.type === 'characterData' ? [m.target] : m.addedNodes).forEach(function (n) { if (n.isConnected) gras(n); });
+    });
+  }).observe(document.body, { childList: true, characterData: true, subtree: true });
+})();
