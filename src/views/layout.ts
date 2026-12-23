@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { can, readFlash, ROLE_LABELS, type Perm } from '../lib/auth.ts';
+import { can, isEmbedded, readFlash, ROLE_LABELS, type Perm } from '../lib/auth.ts';
 import { html, raw, safeColor, type SafeHtml } from '../lib/html.ts';
 import { initials } from '../lib/format.ts';
 import { settings } from '../db/index.ts';
@@ -28,16 +28,36 @@ const NAV: { title: string; items: NavItem[] }[] = [
   },
 ];
 
-function head(title: string, org: Record<string, string>, scripts: string[] = []): SafeHtml {
+// ---------------------------------------------------------------------------
+// Affichage dans le portail : son menu de gauche reprend celui de l'application
+// ---------------------------------------------------------------------------
+/** Informations lues par /static/app.js, qui les envoie au portail (et à lui seul). */
+function portalMeta(req: Request): SafeHtml {
+  if (!isEmbedded(req)) return html``;
+  const user = req.mfaPending ? undefined : req.user;
+  const item = (label: string, href: string) => ({ label, href, active: isActive(req, href), count: 0 });
+  const menu = !user ? [] : [
+    ...NAV.map((g) => ({ title: g.title, items: g.items.filter((i) => !i.perm || can(user, i.perm)).map((i) => item(i.label, i.href)) })),
+    { title: 'Mon espace', items: [item('Mon compte et sécurité', '/compte/securite')] },
+  ].filter((g) => g.items.length);
+  const page = { menu, login: !req.user && req.path === '/connexion' };
+  return html`<meta name="portail" content="${JSON.stringify(page)}" data-origine="${new URL(config.portal.url).origin}">`;
+}
+
+/** Classe qui masque les menus de l'application quand le portail les affiche. */
+const embedClass = (req: Request): string => (isEmbedded(req) ? ' embed' : '');
+
+function head(req: Request, title: string, org: Record<string, string>, scripts: string[] = []): SafeHtml {
   return html`<head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#f6f7f9">
   <meta name="robots" content="noindex, nofollow">
   <title>${title} · ${org.org_name}</title>
-  <link rel="stylesheet" href="/static/app.css?v=2">
+  <link rel="stylesheet" href="/static/app.css?v=3">
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
-  <script src="/static/app.js?v=5" defer></script>
+  <script src="/static/app.js?v=6" defer></script>
+  ${portalMeta(req)}
   ${raw(botidScriptTag())}
   ${scripts.map((s) => html`<script src="/static/${s}" defer></script>`)}
 </head>`;
@@ -117,8 +137,8 @@ export function appPage(req: Request, res: Response, title: string, body: unknow
       ${items.map((i) => html`<a href="${i.href}" class="nav-item ${isActive(req, i.href) ? 'active' : ''}">${icon(i.icon)}<span>${i.label}</span></a>`)}</div>`;
   });
   return '<!doctype html>' + html`<html lang="fr" style="${htmlStyle(org)}">
-${head(title, org)}
-<body class="app">
+${head(req, title, org)}
+<body class="app${embedClass(req)}">
   <aside class="sidebar" id="sidebar">
     ${brand(org)}
     <nav class="nav">${nav}</nav>
@@ -151,8 +171,8 @@ export function viewerShell(req: Request, res: Response, title: string, list: un
   const user = req.user!;
   const admin = NAV[1].items.filter((i) => can(user, i.perm!));
   return '<!doctype html>' + html`<html lang="fr" style="${htmlStyle(org)}">
-${head(title, org, ['viewer.js'])}
-<body class="app viewer" ${Object.entries(dataset).map(([k, v]) => html` data-${k}="${v}"`)}>
+${head(req, title, org, ['viewer.js'])}
+<body class="app viewer${embedClass(req)}" ${Object.entries(dataset).map(([k, v]) => html` data-${k}="${v}"`)}>
   <aside class="sidebar doc-panel" id="sidebar" aria-label="Liste des documents">
     <div class="brand-row">
       ${brand(org)}
@@ -171,7 +191,7 @@ ${head(title, org, ['viewer.js'])}
 export function authPage(req: Request, res: Response, title: string, body: unknown): string {
   const org = settings();
   return '<!doctype html>' + html`<html lang="fr" style="${htmlStyle(org)}">
-${head(title, org)}
+${head(req, title, org)}
 <body class="auth">
   <main class="auth-box">
     <div class="auth-brand"><span class="brand-logo lg">${initials(org.org_name) || 'L'}</span><strong>${org.org_name}</strong></div>

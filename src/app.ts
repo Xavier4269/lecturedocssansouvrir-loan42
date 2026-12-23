@@ -46,14 +46,15 @@ app.use((_req: Request, res: Response, next: NextFunction) => {
       `connect-src ${connectSrc}`,
       // Le portail est autorisé : « Se déconnecter » redirige vers lui (déconnexion unique)
       `form-action 'self'${config.portal.url ? ' ' + new URL(config.portal.url).origin : ''}`,
-      "frame-ancestors 'none'",
+      // Seul le portail peut afficher l'application dans un cadre (menu commun)
+      `frame-ancestors ${config.portal.url ? new URL(config.portal.url).origin : "'none'"}`,
       "base-uri 'none'",
       "object-src 'none'",
       ...(config.secureCookies ? ['upgrade-insecure-requests'] : []),
     ].join('; '),
   );
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
+  if (!config.portal.url) res.setHeader('X-Frame-Options', 'DENY'); // sinon frame-ancestors (ci-dessus) limite au portail
   res.setHeader('Referrer-Policy', 'same-origin');
   res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');

@@ -98,6 +98,29 @@ export async function rememberPortalSuperAdmin(email: string, isSuper: boolean):
 const SESSION_COOKIE = config.secureCookies ? '__Host-lectio_sid' : 'lectio_sid';
 const XSRF_COOKIE = config.secureCookies ? '__Host-lectio_xsrf' : 'lectio_xsrf';
 const FLASH_COOKIE = 'lectio_flash';
+/** Session ouverte dans le cadre (iframe) du portail : cookie à part, limité au portail (voir cookieOptions). */
+const FRAME_SESSION_COOKIE = `${SESSION_COOKIE}_portail`;
+
+/** Page affichée dans le cadre du portail (en-tête envoyé par le navigateur, une page ne peut pas le falsifier). */
+export const isEmbedded = (req: Request): boolean => !!config.portal.url && req.headers['sec-fetch-dest'] === 'iframe';
+
+/**
+ * Dans le cadre du portail, qui est un autre site, un cookie « Lax » serait refusé par le navigateur.
+ * Il est donc « None » mais « Partitioned » : utilisable uniquement à l'intérieur du portail.
+ * Hors du portail, rien ne change (« Lax »).
+ */
+function cookieOptions(res: Response) {
+  const frame = config.secureCookies && isEmbedded(res.req);
+  return {
+    httpOnly: true,
+    secure: config.secureCookies,
+    sameSite: frame ? 'none' as const : 'lax' as const,
+    path: '/',
+    ...(frame ? { partitioned: true } : {}),
+  };
+}
+
+const sessionCookie = (req: Request): string => (isEmbedded(req) ? FRAME_SESSION_COOKIE : SESSION_COOKIE);
 
 export function parseCookies(req: Request): Record<string, string> {
   const out: Record<string, string> = {};
@@ -119,16 +142,13 @@ export function parseCookies(req: Request): Record<string, string> {
 
 export function setCookie(res: Response, name: string, value: string, maxAgeSec?: number): void {
   res.cookie(name, value, {
-    httpOnly: true,
-    secure: config.secureCookies,
-    sameSite: 'lax',
-    path: '/',
+    ...cookieOptions(res),
     ...(maxAgeSec !== undefined ? { maxAge: maxAgeSec * 1000 } : {}),
   });
 }
 
 export const clearCookie = (res: Response, name: string): void => {
-  res.clearCookie(name, { httpOnly: true, secure: config.secureCookies, sameSite: 'lax', path: '/' });
+  res.clearCookie(name, cookieOptions(res));
 };
 
 // ---------------------------------------------------------------------------
@@ -143,12 +163,12 @@ export async function createSession(req: Request, res: Response, userId: number,
     sha256(token), userId, randomToken(24), mfaPending ? 1 : 0, req.clientIp,
     String(req.headers['user-agent'] || '').slice(0, 300), now, now, sqlNow(config.sessionAbsoluteHours * 3600_000),
   );
-  setCookie(res, SESSION_COOKIE, token);
+  setCookie(res, sessionCookie(req), token);
 }
 
 export async function destroySession(req: Request, res: Response): Promise<void> {
   if (req.sessionId) await run('DELETE FROM lectio.sessions WHERE id = ?', req.sessionId);
-  clearCookie(res, SESSION_COOKIE);
+  clearCookie(res, sessionCookie(req));
 }
 
 export async function completeMfa(req: Request): Promise<void> {
@@ -165,7 +185,8 @@ export async function sessionMiddleware(req: Request, res: Response, next: NextF
   req.clientIp = (req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
   await loadSettings();
   const cookies = parseCookies(req);
-  const token = cookies[SESSION_COOKIE];
+  // Requêtes du cadre (chargement des aperçus…) : la session du cadre sert à défaut de session classique
+  const token = isEmbedded(req) ? cookies[FRAME_SESSION_COOKIE] : cookies[SESSION_COOKIE] ?? cookies[FRAME_SESSION_COOKIE];
 
   if (token && token.length < 100) {
     const id = sha256(token);
@@ -190,7 +211,7 @@ export async function sessionMiddleware(req: Request, res: Response, next: NextF
     } else if (s) {
       await run('DELETE FROM lectio.sessions WHERE id = ?', id);
     }
-    if (!req.user) clearCookie(res, SESSION_COOKIE);
+    if (!req.user) clearCookie(res, sessionCookie(req));
   }
 
   if (!req.csrfToken) {

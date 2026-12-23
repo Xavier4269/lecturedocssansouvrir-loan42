@@ -91,3 +91,13 @@
   nav.addEventListener('click', save);
   window.addEventListener('pagehide', save);
 })();
+
+// Affichage dans le portail : le menu de l'application est envoyé au portail, qui l'affiche à gauche.
+(function () {
+  'use strict';
+  if (window.parent === window) return;
+  var meta = document.querySelector('meta[name="portail"]');
+  if (!meta) return;
+  var page = JSON.parse(meta.content);
+  window.parent.postMessage({ type: 'portail:menu', menu: page.menu, login: page.login }, meta.getAttribute('data-origine'));
+})();
