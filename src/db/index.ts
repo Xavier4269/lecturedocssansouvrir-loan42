@@ -86,7 +86,42 @@ async function withRetry<T>(q: string, fn: () => Promise<T>): Promise<T> {
   }
 }
 
+// Version des données de cette instance : change à chaque écriture métier
+// (hors sessions, limites de débit et journaux, écrits à chaque connexion ou page).
+let dataVersion = 0;
+const NOISE_WRITE = /^\s*(?:insert\s+into|update|delete\s+from)\s+"?(?:\w+\.)?(?:sessions|rate_limits|audit_log|login_attempts)\b/i;
+function noteWrite(q: string): void {
+  if (/^\s*(?:insert|update|delete)\b/i.test(q) && !NOISE_WRITE.test(q)) dataVersion++;
+}
+
+const memo = new Map<string, { at: number; version: number; value: Promise<unknown> }>();
+/**
+ * Lecture coûteuse (tableau de bord…) gardée quelques secondes sur cette instance.
+ * Recalculée dès qu'une écriture métier a lieu sur cette instance, ou à expiration du délai.
+ */
+export function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>): Promise<T> {
+  const hit = memo.get(key);
+  if (hit && hit.version === dataVersion && Date.now() - hit.at < ttlMs) return hit.value as Promise<T>;
+  const value = fn();
+  const entry = { at: Date.now(), version: dataVersion, value };
+  memo.set(key, entry);
+  value.catch(() => { if (memo.get(key) === entry) memo.delete(key); });
+  if (memo.size > 500) memo.delete(memo.keys().next().value!);
+  return value;
+}
+
+/**
+ * Exécute des lectures l'une après l'autre et renvoie leurs résultats dans l'ordre.
+ * Jamais en parallèle : sur le pooler Supabase, des requêtes simultanées d'une même page sont déjà restées bloquées.
+ */
+export async function inSequence<T extends readonly (() => Promise<unknown>)[]>(...steps: T): Promise<{ -readonly [K in keyof T]: Awaited<ReturnType<T[K]>> }> {
+  const out: unknown[] = [];
+  for (const step of steps) out.push(await step());
+  return out as { -readonly [K in keyof T]: Awaited<ReturnType<T[K]>> };
+}
+
 async function exec(q: string, params: Param[]): Promise<postgres.RowList<postgres.Row[]>> {
+  noteWrite(q);
   const store = ctx.getStore();
   const text = toPg(q);
   const p = norm(params);
@@ -131,7 +166,7 @@ export async function tx<T>(fn: () => Promise<T>): Promise<T> {
 }
 
 // ---------------------------------------------------------------------------
-// Paramètres (cache rechargé à chaque requête : plusieurs instances sur Vercel)
+// Paramètres (cache de 30 s par instance : plusieurs instances sur Vercel)
 // ---------------------------------------------------------------------------
 export const DEFAULT_SETTINGS: Record<string, string> = {
   org_name: 'Lectio',
@@ -145,9 +180,24 @@ export const DEFAULT_SETTINGS: Record<string, string> = {
 
 let current: Record<string, string> = { ...DEFAULT_SETTINGS };
 
-export async function loadSettings(): Promise<void> {
-  const rows = await all<{ key: string; value: string }>('SELECT key, value FROM lectio.settings');
-  current = { ...DEFAULT_SETTINGS, ...Object.fromEntries(rows.map((r) => [r.key, r.value])) };
+// Cache par instance : relu au plus toutes les 30 s (et aussitôt après un enregistrement sur cette instance).
+// Avant : une requête SQL à chaque page, pour tous les visiteurs.
+const SETTINGS_TTL_MS = 30_000;
+let settingsAt = 0;
+let settingsLoading: Promise<void> | null = null;
+
+export async function loadSettings(force = false): Promise<void> {
+  if (!force && Date.now() - settingsAt < SETTINGS_TTL_MS) return;
+  settingsLoading ??= (async () => {
+    try {
+      const rows = await all<{ key: string; value: string }>('SELECT key, value FROM lectio.settings');
+      current = { ...DEFAULT_SETTINGS, ...Object.fromEntries(rows.map((r) => [r.key, r.value])) };
+      settingsAt = Date.now();
+    } finally {
+      settingsLoading = null;
+    }
+  })();
+  return settingsLoading;
 }
 
 export const setting = (key: string): string => current[key] ?? DEFAULT_SETTINGS[key] ?? '';

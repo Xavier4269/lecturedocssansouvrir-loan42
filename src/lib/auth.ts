@@ -180,6 +180,9 @@ export const revokeUserSessions = async (userId: number, exceptId?: string): Pro
   await run('DELETE FROM lectio.sessions WHERE user_id = ? AND id <> ?', userId, exceptId ?? '');
 };
 
+// Fréquence d'écriture de « vu pour la dernière fois » : 5 min, ou 1/6 du délai d'inactivité s'il est plus court
+const LAST_SEEN_EVERY_MS = Math.min(5 * 60_000, config.sessionIdleMinutes * 10_000);
+
 /** Middleware : charge la session, l'utilisateur et le jeton CSRF. */
 export async function sessionMiddleware(req: Request, res: Response, next: NextFunction): Promise<void> {
   req.clientIp = (req.ip || req.socket.remoteAddress || '').replace(/^::ffff:/, '');
@@ -190,21 +193,20 @@ export async function sessionMiddleware(req: Request, res: Response, next: NextF
 
   if (token && token.length < 100) {
     const id = sha256(token);
-    const s = await get<SessionRow>('SELECT * FROM lectio.sessions WHERE id = ?', id);
+    // Session et utilisateur en une seule requête (avant : deux requêtes à chaque page)
+    const s = await get<SessionRow & { u: User | null }>(
+      `SELECT s.*, (SELECT to_jsonb(x) FROM (SELECT id, email, name, role, totp_enabled, totp_secret_enc, totp_last_step, active FROM lectio.users WHERE id = s.user_id) x) AS u FROM lectio.sessions s WHERE s.id = ?`, id);
     const now = sqlNow();
     const idleLimit = sqlNow(-config.sessionIdleMinutes * 60_000);
     if (s && s.expires_at > now && s.last_seen_at > idleLimit) {
-      const user = await get<User>(
-        'SELECT id, email, name, role, totp_enabled, totp_secret_enc, totp_last_step, active FROM lectio.users WHERE id = ?',
-        s.user_id,
-      );
+      const user = s.u ?? undefined;
       if (user && user.active) {
         req.user = user;
         setContextUser(`${user.name} <${user.email}> #${user.id}`);
         req.sessionId = id;
         req.mfaPending = !!s.mfa_pending;
         req.csrfToken = s.csrf;
-        if (s.last_seen_at < sqlNow(-60_000)) await run('UPDATE lectio.sessions SET last_seen_at = ? WHERE id = ?', now, id);
+        if (s.last_seen_at < sqlNow(-LAST_SEEN_EVERY_MS)) await run('UPDATE lectio.sessions SET last_seen_at = ? WHERE id = ?', now, id);
       } else {
         await run('DELETE FROM lectio.sessions WHERE id = ?', id);
       }
