@@ -5,7 +5,7 @@ import { migrate } from './db/migrate.ts';
 import app, { housekeeping } from './app.ts';
 
 await migrate();
-await loadSettings();
+await loadSettings(true);
 
 const safe = (name: string, fn: () => Promise<unknown>) => () => void fn().catch((e) => console.error(`Tâche ${name} :`, e));
 setInterval(safe('nettoyage', housekeeping), 15 * 60_000).unref();
